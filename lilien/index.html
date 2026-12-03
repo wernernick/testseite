@@ -3,18 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Who needs flowers? – Code-Lilien</title>
+<title>Code-Lilien</title>
 <style>
   html, body { margin: 0; height: 100%; background: #050407; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
-  .caption {
-    position: fixed; left: 0; right: 0; top: 50%; transform: translateY(-50%);
-    text-align: center; color: #fff; pointer-events: none;
-    font: 600 clamp(20px, 5.2vw, 34px)/1.25 "Helvetica Neue", Arial, sans-serif;
-    text-shadow: 0 2px 10px rgba(0,0,0,.85);
-    opacity: 0; transition: opacity 1.2s ease;
-  }
-  .caption.show { opacity: 1; }
   .back {
     position: fixed; top: 14px; left: 14px; color: #bbb; font: 14px Arial, sans-serif;
     text-decoration: none; background: rgba(0,0,0,.45); padding: 6px 12px; border-radius: 20px;
@@ -24,9 +16,8 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="caption" id="cap">Who needs flowers?<br>If u can code them!</div>
 <a class="back" href="../">← Zurück</a>
-<div class="hint">Ziehen zum Drehen · Tippen blendet den Text ein/aus</div>
+<div class="hint">Ziehen zum Drehen</div>
 
 <script>
 // ---------- Hilfsfunktionen ----------
@@ -261,9 +252,7 @@ addEventListener('pointermove', e => {
   if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
   dragY += dx * 0.006; dragX += dy * 0.004; lx = e.clientX; ly = e.clientY;
 });
-addEventListener('pointerup', () => { if (dragging && !moved) cap.classList.toggle('show'); dragging = false; });
-const cap = document.getElementById('cap');
-setTimeout(() => cap.classList.add('show'), 2600);
+addEventListener('pointerup', () => { dragging = false; });
 
 const camD = 4.2;
 function project(p, cy, sy, cx, sx, out) {
