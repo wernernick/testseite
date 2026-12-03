@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Who needs flowers? – Code-Lilien</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #050407; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  .caption {
+    position: fixed; left: 0; right: 0; top: 50%; transform: translateY(-50%);
+    text-align: center; color: #fff; pointer-events: none;
+    font: 600 clamp(20px, 5.2vw, 34px)/1.25 "Helvetica Neue", Arial, sans-serif;
+    text-shadow: 0 2px 10px rgba(0,0,0,.85);
+    opacity: 0; transition: opacity 1.2s ease;
+  }
+  .caption.show { opacity: 1; }
+  .back {
+    position: fixed; top: 14px; left: 14px; color: #bbb; font: 14px Arial, sans-serif;
+    text-decoration: none; background: rgba(0,0,0,.45); padding: 6px 12px; border-radius: 20px;
+  }
+  .hint { position: fixed; bottom: 14px; width: 100%; text-align: center; color: #666; font: 12px Arial, sans-serif; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="caption" id="cap">Who needs flowers?<br>If u can code them!</div>
+<a class="back" href="../">← Zurück</a>
+<div class="hint">Ziehen zum Drehen · Tippen blendet den Text ein/aus</div>
+
+<script>
+// ---------- Hilfsfunktionen ----------
+let seed = 7;
+const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const rr = (a, b) => a + rand() * (b - a);
+const add = (p, q) => [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
+const sub = (p, q) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+const mul = (p, s) => [p[0] * s, p[1] * s, p[2] * s];
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const norm = p => { const l = Math.hypot(p[0], p[1], p[2]) || 1; return [p[0]/l, p[1]/l, p[2]/l]; };
+const mix = (a, b, t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t];
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+// Punktspeicher: Position, Farbe, Größe, Alpha
+const P = [];       // Blüten, Stängel, Blätter
+const CONN = [];    // graue Verbindungslinien im Hintergrund
+const surfSamples = []; // Oberflächenpunkte für die Verbindungslinien
+const put = (p, col, s = 1, a = 1) => P.push({ p, col, s, a, d: rand() });
+
+function basis(a) {
+  const ax = norm(a);
+  const up = Math.abs(ax[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const e1 = norm(cross(ax, up));
+  const e2 = cross(ax, e1);
+  return [ax, e1, e2];
+}
+
+// ---------- Lilie (Stargazer) ----------
+function addLily(c, a, L, opt = {}) {
+  const wilt = !!opt.wilt, n = opt.n || 20000;
+  const [ax, e1, e2] = basis(a);
+  const twist = rr(0, Math.PI);
+  const pink = [0.86, 0.07, 0.36], deep = [0.62, 0.03, 0.24], light = [0.97, 0.38, 0.62];
+  const stripe = [0.78, 0.86, 0.22], spot = [0.33, 0.01, 0.12], fringe = [0.93, 0.86, 1.0];
+  const wGreen = [0.68, 0.72, 0.28], wBrown = [0.55, 0.42, 0.2], wPink = [0.7, 0.35, 0.4];
+
+  for (let k = 0; k < 6; k++) {
+    const inner = k % 2 === 1;
+    const phi = twist + k * Math.PI / 3 + rr(-0.08, 0.08);
+    const d = add(mul(e1, Math.cos(phi)), mul(e2, Math.sin(phi)));
+    const td = add(mul(e1, -Math.sin(phi)), mul(e2, Math.cos(phi)));
+    const len = L * (inner ? 1.0 : 0.95) * rr(0.92, 1.05);
+    const wid = len * (inner ? 0.3 : 0.24) * (wilt ? 0.85 : 1);
+    const bend = rr(0.85, 1.15), ruff = rr(10, 16), spotSeed = rr(0, 100);
+
+    const petal = (u, v) => {
+      const r = len * (0.05 + 0.95 * Math.pow(u, 0.92));
+      let h = wilt
+        ? len * (0.25 * u - 0.95 * u * u * bend)
+        : len * (0.5 * u - 0.72 * u * u * bend);
+      const w = wid * Math.pow(Math.sin(Math.PI * Math.pow(u, 0.62)), 0.85);
+      h += len * 0.1 * v * v * Math.sin(Math.PI * u);                       // gewölbt
+      h += len * 0.025 * Math.sin(u * ruff + v * 3) * Math.pow(Math.abs(v), 3); // gewellter Rand
+      if (wilt) h += len * 0.03 * Math.sin(u * 23 + v * 9);                  // verschrumpelt
+      const lat = v * w * (wilt ? 1 - 0.35 * u : 1);
+      return add(add(add(c, mul(d, r)), mul(td, lat)), mul(ax, h));
+    };
+
+    const count = Math.round(n / 6);
+    for (let i = 0; i < count; i++) {
+      const u = Math.pow(rand(), 0.85), v = rr(-1, 1);
+      const p = petal(u, v);
+      const av = Math.abs(v);
+      let col;
+      if (wilt) {
+        col = mix(wGreen, wBrown, smooth(0.4, 1, u) * rr(0.3, 1));
+        col = mix(col, wPink, 0.25 * smooth(0.6, 1, av));
+        if (av > 0.9) col = mix(col, [0.85, 0.8, 0.6], 0.5);
+      } else {
+        col = mix(deep, pink, smooth(0, 0.35, u));
+        col = mix(col, light, 0.45 * smooth(0.65, 0.92, av));
+        const sw = 0.2 * (1 - 0.7 * u);
+        if (av < sw && u < 0.85) col = mix(col, stripe, (1 - av / sw) * (1 - smooth(0.4, 0.85, u)));
+        // Flecken
+        if (u > 0.08 && u < 0.75 && av < 0.85) {
+          const gu = u * 13, gv = (v + 1) * 3.5;
+          const cu = Math.floor(gu), cv = Math.floor(gv);
+          const hx = hash(cu + spotSeed, cv), hy = hash(cv, cu + spotSeed);
+          const dist = Math.hypot(gu - cu - hx, gv - cv - hy);
+          if (hash(cu * 3.1, cv * 7.7 + spotSeed) > 0.4 && dist < 0.36) col = mix(col, spot, 0.9);
+        }
+        if (av > 0.93) col = mix(col, fringe, 0.75);
+      }
+      const shade = 0.78 + 0.22 * Math.cos(v * 1.4) + rr(-0.07, 0.07);
+      put(p, mul(col, shade), 1);
+      if (rand() < 0.08) surfSamples.push(p);
+
+      // feine Härchen am Rand
+      if (!wilt && av > 0.9 && rand() < 0.5) {
+        const out = norm(add(add(mul(td, Math.sign(v)), mul(ax, rr(-0.6, 0.6))), mul(d, rr(-0.4, 0.4))));
+        const hl = L * rr(0.015, 0.06);
+        for (let j = 1; j <= 5; j++) put(add(p, mul(out, hl * j / 5)), mix(fringe, [0.75, 0.7, 1], j / 5), 0.7, 0.75 - j * 0.1);
+      }
+    }
+  }
+
+  if (wilt) return;
+  // Staubblätter
+  for (let k = 0; k < 6; k++) {
+    const phi = twist + k * Math.PI / 3 + 0.5;
+    const d = add(mul(e1, Math.cos(phi)), mul(e2, Math.sin(phi)));
+    const tip = add(add(c, mul(ax, L * 0.5)), mul(d, L * 0.3));
+    const ctrl = add(c, mul(ax, L * 0.42));
+    for (let i = 0; i < 160; i++) {
+      const t = rand();
+      const p = add(add(mul(c, (1-t)*(1-t)), mul(ctrl, 2*t*(1-t))), mul(tip, t*t));
+      put(add(p, [rr(-.006,.006), rr(-.006,.006), rr(-.006,.006)]), mix([0.45,0.7,0.25],[0.75,0.88,0.4], t), 1);
+    }
+    for (let i = 0; i < 120; i++) { // Anthere
+      const t = rr(-1, 1), s = rr(0, 1);
+      const q = add(add(tip, mul(cross(ax, d), t * L * 0.06)), mul(d, s * L * 0.02));
+      put(q, mix([0.75, 0.32, 0.08], [0.5, 0.18, 0.05], rand()), 1);
+    }
+  }
+  // Stempel
+  const sTip = add(c, mul(ax, L * 0.6));
+  for (let i = 0; i < 200; i++) put(add(mix(c, sTip, rand()), [rr(-.005,.005), rr(-.005,.005), rr(-.005,.005)]), [0.55, 0.78, 0.3], 0.9);
+  for (let i = 0; i < 50; i++) put(add(sTip, mul(norm([rr(-1,1),rr(-1,1),rr(-1,1)]), L * 0.025)), [0.6, 0.75, 0.3], 1);
+}
+
+// ---------- Stängel (Bezier-Röhre) ----------
+function addStem(p0, p1, p2, r) {
+  const n = 3000;
+  for (let i = 0; i < n; i++) {
+    const t = rand();
+    const p = add(add(mul(p0, (1-t)*(1-t)), mul(p1, 2*t*(1-t))), mul(p2, t*t));
+    const tan = norm(add(mul(sub(p1, p0), 2*(1-t)), mul(sub(p2, p1), 2*t)));
+    const [, b1, b2] = basis(tan);
+    const ang = rr(0, Math.PI * 2);
+    const q = add(p, add(mul(b1, Math.cos(ang) * r), mul(b2, Math.sin(ang) * r)));
+    put(q, mul([0.16, 0.42, 0.14], 0.65 + 0.35 * Math.cos(ang)), 1);
+  }
+}
+
+// ---------- Blatt ----------
+function addLeaf(base, dir, roll, len, wid) {
+  const [ax, e1] = basis(dir);
+  const side = add(mul(e1, Math.cos(roll)), mul(cross(ax, e1), Math.sin(roll)));
+  const nrm = cross(ax, side);
+  for (let i = 0; i < 2200; i++) {
+    const u = rand(), v = rr(-1, 1);
+    const w = wid * Math.sin(Math.PI * Math.pow(u, 0.7));
+    const p = add(add(add(base, mul(ax, u * len)), mul(side, v * w)), mul(nrm, (v*v*0.3 - u*u*0.6) * wid));
+    const mid = Math.abs(v) < 0.08 ? 1.25 : 1;
+    put(p, mul([0.24, 0.52, 0.14], (0.7 + 0.3 * Math.cos(v * 1.5)) * mid + rr(-0.05, 0.05)), 1);
+  }
+}
+
+// ---------- Knospe ----------
+function addBud(c, a) {
+  const [ax, e1, e2] = basis(a);
+  const len = 0.34, rad = 0.065;
+  for (let i = 0; i < 1600; i++) {
+    const u = rand(), ang = rr(0, Math.PI * 2);
+    const prof = rad * Math.sin(Math.PI * Math.pow(u, 0.75)) * (1 - 0.18 * Math.pow(Math.abs(Math.sin(ang * 1.5)), 4));
+    const p = add(add(c, mul(ax, u * len)), add(mul(e1, Math.cos(ang) * prof), mul(e2, Math.sin(ang) * prof)));
+    let col = mix([0.3, 0.6, 0.2], [0.72, 0.78, 0.3], smooth(0.2, 0.8, u));
+    col = mix(col, [0.8, 0.35, 0.45], 0.35 * smooth(0.6, 1, u));
+    put(p, mul(col, 0.7 + 0.3 * Math.cos(ang)), 1);
+  }
+}
+
+// ---------- Szene (Werte wie im Video) ----------
+const root = [0.25, -1.7, -0.35];
+const F = [
+  { c: [-0.52, 0.80, 0.00], a: [-0.72, 0.28, 0.63], L: 0.78 },
+  { c: [ 0.52, 0.18, 0.28], a: [ 0.30, 0.02, 0.95], L: 0.82 },
+  { c: [-0.60, -0.85, 0.12], a: [-0.42, -0.5, 0.75], L: 0.76 },
+];
+const wilt = { c: [0.78, -0.8, -0.1], a: [0.22, -0.95, 0.2], L: 0.48 };
+const bud  = { c: [0.34, 1.2, -0.3], a: [0.25, 0.95, 0.1] };
+for (const f of [...F, wilt, bud]) {
+  const ax = norm(f.a), back = [f.c[0] - ax[0] * 0.7, f.c[1] - 0.25, f.c[2] - ax[2] * 0.4];
+  addStem(f.c, back, root, 0.022);
+}
+addLeaf([0.05, -0.75, -0.3], [0.2, 0.9, 0.3], 0.3, 0.9, 0.09);
+addLeaf([0.1, -0.2, -0.3], [-0.1, 0.9, 0.3], 2.6, 0.85, 0.08);
+addLeaf([0.2, 0.5, -0.35], [0.5, 0.7, 0.3], 0.0, 0.95, 0.09);
+addLeaf([0.1, -1.1, -0.3], [-0.6, 0.5, 0.4], 3.3, 0.8, 0.08);
+addLeaf([0.55, 0.9, -0.4], [0.6, 0.6, 0.2], 0.4, 0.7, 0.075);
+addBud(bud.c, bud.a);
+addLily(wilt.c, wilt.a, wilt.L, { wilt: true, n: 9000 });
+for (const f of F) addLily(f.c, f.a, f.L);
+
+// Graue horizontale Verbindungen zwischen Oberflächenpunkten gleicher Höhe
+const bins = new Map(), bh = 0.022;
+for (const s of surfSamples) {
+  const k = Math.floor(s[1] / bh);
+  if (!bins.has(k)) bins.set(k, []);
+  bins.get(k).push(s);
+}
+let made = 0, guard = 0;
+while (made < 6000 && guard++ < 200000) {
+  const a = surfSamples[Math.floor(rand() * surfSamples.length)];
+  const row = bins.get(Math.floor(a[1] / bh));
+  const b = row[Math.floor(rand() * row.length)];
+  const dx = Math.abs(a[0] - b[0]);
+  if (dx < 0.25 || dx > 1.3) continue;
+  const g = rr(0.35, 0.75);
+  CONN.push({ a, b: [b[0], a[1] + rr(-0.006, 0.006), b[2]], col: [g, g * 0.95, g * 0.93], al: rr(0.012, 0.05) });
+  made++;
+}
+
+// ---------- Rendering ----------
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const off = document.createElement('canvas');
+const octx = off.getContext('2d');
+let W, H, dpr, img, buf32, zbuf, scale;
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.width = off.width = Math.round(innerWidth * dpr);
+  H = cv.height = off.height = Math.round(innerHeight * dpr);
+  img = octx.createImageData(W, H);
+  buf32 = new Uint32Array(img.data.buffer);
+  zbuf = new Float32Array(W * H);
+  scale = Math.min(W / 1.85, H / 2.75);
+}
+addEventListener('resize', resize);
+resize();
+
+let rotY = 0, rotX = 0.05, dragY = 0, dragX = 0, dragging = false, lx = 0, ly = 0;
+cv.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; moved = false; });
+let moved = false;
+addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lx, dy = e.clientY - ly;
+  if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+  dragY += dx * 0.006; dragX += dy * 0.004; lx = e.clientX; ly = e.clientY;
+});
+addEventListener('pointerup', () => { if (dragging && !moved) cap.classList.toggle('show'); dragging = false; });
+const cap = document.getElementById('cap');
+setTimeout(() => cap.classList.add('show'), 2600);
+
+const camD = 4.2;
+function project(p, cy, sy, cx, sx, out) {
+  let x = p[0] * cy + p[2] * sy, z = -p[0] * sy + p[2] * cy, y = p[1];
+  const y2 = y * cx - z * sx; z = y * sx + z * cx; y = y2;
+  const k = camD / (camD - z);
+  out[0] = W / 2 + x * k * scale;
+  out[1] = H / 2 - (y + 0.15) * k * scale;
+  out[2] = z; out[3] = k;
+}
+
+// Punkte in Typed Arrays packen (schneller)
+const N = P.length;
+const PX = new Float32Array(N), PY = new Float32Array(N), PZ = new Float32Array(N);
+const PR = new Float32Array(N), PG = new Float32Array(N), PB = new Float32Array(N);
+const PS = new Float32Array(N), PD = new Float32Array(N);
+P.forEach((q, i) => {
+  PX[i] = q.p[0]; PY[i] = q.p[1]; PZ[i] = q.p[2];
+  PR[i] = q.col[0] * q.a; PG[i] = q.col[1] * q.a; PB[i] = q.col[2] * q.a;
+  PS[i] = q.s; PD[i] = q.d;
+});
+// Linien in Helligkeits-Gruppen bündeln -> wenige draw calls
+const NB = 6, lineGroups = Array.from({ length: NB }, () => []);
+for (const l of CONN) {
+  const g = Math.min(NB - 1, Math.floor((l.col[0] - 0.35) / 0.4 * NB));
+  lineGroups[g].push(l);
+}
+
+const t0 = performance.now();
+const pr = [0, 0, 0, 0], pr2 = [0, 0, 0, 0];
+function frame(now) {
+  const t = (now - t0) / 1000;
+  if (!dragging) { dragY *= 0.97; dragX *= 0.97; }
+  rotY = 0.28 * Math.sin(t * 0.22) + dragY;
+  rotX = 0.05 + 0.04 * Math.sin(t * 0.17) + dragX;
+  const cy = Math.cos(rotY), sy = Math.sin(rotY), cx = Math.cos(rotX), sx = Math.sin(rotX);
+  const ease = 1 - Math.pow(1 - clamp(t / 2.4), 3);   // Aufbau-Animation
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#050407';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineWidth = dpr * 0.9;
+  const lineAlpha = smooth(0.3, 1, ease);
+  lineGroups.forEach((grp, gi) => {
+    const g = 0.35 + (gi + 0.5) / NB * 0.4;
+    ctx.strokeStyle = `rgba(${g*255|0},${g*0.95*255|0},${g*0.93*255|0},${0.05 * lineAlpha})`;
+    ctx.beginPath();
+    for (const l of grp) {
+      project(l.a, cy, sy, cx, sx, pr); project(l.b, cy, sy, cx, sx, pr2);
+      ctx.moveTo(pr[0], pr[1]); ctx.lineTo(pr2[0], pr2[1]);
+    }
+    ctx.stroke();
+  });
+
+  buf32.fill(0); zbuf.fill(-1e9);
+  const wob = Math.sin(t * 1.3) * 0.002, ph = t * 0.9;
+  const hw = W / 2, hh = H / 2, sc = scale, base = dpr * 1.6;
+  for (let i = 0; i < N; i++) {
+    if (PD[i] > ease) continue;
+    const px = PX[i] + Math.sin(ph + PY[i] * 3) * 0.004, py = PY[i] + wob * PX[i], pz = PZ[i];
+    const x = px * cy + pz * sy;
+    let z = -px * sy + pz * cy;
+    const y = py * cx - z * sx; z = py * sx + z * cx;
+    const k = camD / (camD - z);
+    const x0 = (hw + x * k * sc) | 0, y0 = (hh - (y + 0.15) * k * sc) | 0;
+    const s = Math.max(1, Math.round(PS[i] * base * k));
+    if (x0 < 0 || y0 < 0 || x0 + s >= W || y0 + s >= H) continue;
+    const fog = Math.min(1.1, Math.max(0.45, 0.7 + z * 0.35));
+    const r = Math.min(255, PR[i] * fog * 255) | 0, g = Math.min(255, PG[i] * fog * 255) | 0, b = Math.min(255, PB[i] * fog * 255) | 0;
+    const col = 0xff000000 | (b << 16) | (g << 8) | r;
+    for (let yy = 0; yy < s; yy++) {
+      let idx = (y0 + yy) * W + x0;
+      for (let xx = 0; xx < s; xx++, idx++) {
+        if (z > zbuf[idx]) { zbuf[idx] = z; buf32[idx] = col; }
+      }
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(off, 0, 0);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
